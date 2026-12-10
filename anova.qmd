@@ -1,0 +1,213 @@
+# ANOVA
+
+```{r}
+#| include: false
+
+library(afex)
+library(fs)
+library(tidyverse)
+```
+
+## Case Study 1
+
+For our first case study, we investigate a new fertilizer against an already
+existing fertilizer in terms of crop yield (in kilograms (kg)). We have 20
+patches of land of equal size, and randomly assign one of the two treatments
+to each patch of land in a 1:1 ratio.
+
+```{r}
+dat <- read_csv(path("data", "fert_data.csv"), col_types = "icd")
+```
+
+### t-Tests
+
+We can use one of two independent-samples t-test:
+
+* the Student's independent-samples t-test
+* Welch's independent-samples t-test.
+
+The hypotheses for these t-tests are:
+
+$$
+H_0 : \mu_1 = \mu_2 \text{ versus } H_a : \mu_1 \neq \mu_2
+$$
+
+```{r}
+# Perform a Student's independent-samples t-test
+fert_t_tst_stdt_res <- t.test(Yield ~ Treatment, data = dat, var.equal = TRUE)
+```
+
+```{r}
+#| echo: false
+
+fert_t_tst_stdt_res
+```
+
+```{r}
+# Perform Welch's independent-samples t-test
+fert_t_tst_wlch_res <- t.test(Yield ~ Treatment, data = dat, var.equal = FALSE)
+```
+
+```{r}
+#| echo: false
+
+fert_t_tst_wlch_res
+```
+
+### ANOVA Models
+
+We can also analyse this using a one-way ANOVA model. The fertilizer (treatment)
+is a between-subjects factor. The ANOVA model states:
+
+$$
+Y_{ij} = \mu + \alpha_j + \epsilon_{ij}
+$$
+
+with $Y_{ij}$ the outcome for patch $i$ in group $j$, $\mu$ the overall crop
+yield, $\alpha_j$ the treatment effect, and $\epsilon_{ij}$ the random error.
+
+The hypotheses for this model are:
+
+$$
+H_0 : \mu_1 = \mu_2 \text{ versus } H_a : \text{ not all means are equal}
+$$
+
+We can now fit a one-way ANOVA model as follows:
+
+```{r}
+# Fit a one-way ANOVA model
+fert_aov_mod <- aov(Yield ~ Treatment, data = dat)
+```
+
+```{r}
+#| echo: false
+
+summary(fert_aov_mod)
+```
+
+This equal-variance ANOVA model produces the same $p$ value as the Student's
+independent-samples t-test.
+
+### Linear Regression
+
+We can also analyse the data using a simple linear regression model. The model
+is:
+
+$$
+Y_i = \beta_0 + \beta_1 X_i + \epsilon_i
+$$
+
+with $Y_i$ the crop yield for patch $i$, $X_i$ the fertilizer (treatment)
+randomly assigned to patch $i$ ($X_i = 1$ if experimental, $X_i = 0$ otherwise),
+and $\epsilon_i$ the random error.
+
+```{r}
+# Create an indicator variable for the treatment
+dat <- mutate(dat, X = if_else(Treatment == "New", 1, 0))
+```
+
+We can now fit a simple linear regression model as follows:
+
+```{r}
+# Fit an SLR model
+fer_slr_mod <- glm(formula = Yield ~ Treatment, data = dat)
+```
+
+```{r}
+#| echo: false
+
+summary(fer_slr_mod)
+```
+
+## Case Study 2
+
+For case study 2, we set up a clinical trial. In this trial, two experimental
+treatments and an existing treatment to treat anxiety are tested. A total of 90
+patients are recruited for this study. The treatments are randomly assigned to
+the patients in a 1:1:1 fashion.
+
+To measure anxiety, patients must fill out a questionnaire. The answers to the
+questionnaire result in a score between 0 (best possible score) and 100 (worst
+possible score). The questionnaire is filled out five times by each patient: at
+baseline, week 1, week 4, week 8, and week 16.
+
+In this example, there is one **between-subjects** factor (treatment) and one
+**within-subjects** factor (time). There are a total of 450 measurements (90
+patients times 5 questionnaires per patient).
+
+There are three research questions:
+
+* Does anxiety differ between treatments? Or do the treatments have different
+  effects on anxiety?
+* Does anxiety change over time?
+* Do the different treatments have a different effect on the change in anxiety
+  over time?
+
+To demonstrate the modeling, we first simulate some data.
+
+```{r}
+# Ensure reproducibility
+set.seed(8354)
+
+# Configure settings for simulation
+n <- 90
+arms <- c("EXP1", "EXP2", "EXIST")
+times <- c("Baseline", "Week 1", "Week 4", "Week 8", "Week 16")
+time_num <- c(0, 1, 4, 8, 16)
+
+# Randomly assign treatments to the patients in a 1:1:1 fashion
+patients <- tibble(
+  patient_id = str_c("P", str_pad(1L:90L, width = 3, side = "left", pad = "0")),
+  trt = fct(sample(x = rep(arms, 30), size = n, replace = FALSE), arms)
+)
+
+# realistic trajectories: baseline ~45, experimental arms improve over time
+# (lower = better on this 0-100 scale), existing treatment improves less
+dat <- patients |>
+  crossing(visit = fct(times, times)) |>
+  mutate(
+    time_num = time_num[match(visit, times)],
+    score_raw = case_when(
+      trt == "EXP1"  ~ 46 - 0.8 * time_num,
+      trt == "EXP2"  ~ 47 - 0.6 * time_num,
+      trt == "EXIST" ~ 45 - 0.25 * time_num
+    ) + rnorm(n(), sd = 6) +
+        rnorm(n(), sd = 8)[match(patient_id, unique(patient_id))],
+    score = round(pmin(100, pmax(0, score_raw)))
+  ) |>
+  select(patient_id, trt, visit, time_num, score)
+```
+
+We fit the following mixed repeated-measured ANOVA model:
+
+$$
+Y_{ijk} = \mu
+  + G_i
+  + T_j
+  + (GT)_{ij}
+  + S_{k(i)}
+  + \epsilon_{ijk}
+$$
+
+with $Y_{ijk}$ the anxiety score for patient $k$ in treatment group $i$ at time
+$j$, $G_i$ the treatment, $T_j$ the time, $(GT)_{ij}$ the treatment-time
+interaction, $S_{k(i)}$ the individual patient variation, and $\epsilon_{ijk}$
+the random error.
+
+```{r}
+anx_aov_mod <- aov_ez(
+  id = "patient_id",
+  dv = "score",
+  data = dat,
+  between  = "trt",
+  within = "visit",
+  type = 3
+)
+```
+
+```{r}
+#| echo: false
+
+anx_aov_mod
+```
+
