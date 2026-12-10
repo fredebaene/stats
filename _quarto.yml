@@ -11,6 +11,7 @@ book:
     - relationships.qmd
     - deviance.qmd
     - survival.qmd
+    - anova.qmd
     - references.qmd
 
 bibliography: references.bib
