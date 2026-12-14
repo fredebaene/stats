@@ -27,7 +27,7 @@ interest** are required to define $T$.
 The variable $T$ can be discrete or continuous:
 
 $$
-T \in {0, 1, 2, ...} \text{ or } T \in (0, \infty)
+T \in {1, 2, ...} \text{ or } T \in (0, \infty)
 $$
 
 We define $U$ as the censoring time, which is the potential time during which
@@ -40,8 +40,7 @@ $$
 
 If the event takes place and is observed, then the observation time $X$ equals
 the failure time (event time) $T$, otherwise it equals the censoring time $U$.
-To indicate if $X$ equals $T$ or $U$, we define a new indicator variable
-$\delta$:
+To indicate if $X$ equals $T$ or $U$, we define an indicator variable $\delta$:
 
 $$
 \delta = \cases{
@@ -135,7 +134,7 @@ haz_ex_01_dat |>
   kable_styling()
 ```
 
-We now determine the probability density function $f(t)$, the survival function
+We now determine the probability mass function $f(t)$, the survival function
 $S(t)$, and the hazard function $\lambda(t)$:
 
 ```{r}
@@ -617,11 +616,21 @@ $$
 
 ## Comparison
 
-We often want to compare the estimated survival probabilities $\hat{S}(t)$ between
-two or more groups. A well-known test to compare survival between groups is the
-**log-rank** test. To construct the test statistic for this test, we consider
-the data at each distinct event time separately, and then combine across the
-distinct event times.
+### Log-Rank Test
+
+We often want to compare the estimated survival probabilities $\hat{S}(t)$
+between two or more groups. A well-known test to compare survival between groups
+is the **log-rank** test. To construct the test statistic for this test, we
+consider the data at each distinct event time separately, and then combine
+across the distinct event times. The hypotheses for the log-rank test are:
+
+$$
+H_o : S_1(t) = S_2(t) \text{ for every } t
+$$
+
+$$
+H_a : S_1(t) \text{ and } S_2(t) \text{ are not equal for all } t
+$$
 
 If we consider the data at a particular event time $T = t$, we have:
 
@@ -644,33 +653,32 @@ kable(df, align = "lccc", booktabs = TRUE) %>%
 
 We see that for $T = t$, we have $N$ patients at risk. Of these $N$ patients,
 there are $D$ that experience the event. If there is no association between
-experiencing the event and group membership, then $D0$ should approximately
-equal $R0 \cdot D / N$. Fixing the margins then gives a hypergeometric distribution
-for $D0$:
+experiencing the event and group membership, then $D_0$ should approximately
+equal $N_0 \cdot D / N$. Fixing the margins then gives a hypergeometric
+distribution for $D_0$:
 
 $$
-D0 \sim Hypergeometric(N, D, N0)
+D_0 \sim Hypergeometric(N, D, N_0)
 $$
 
 with $N$ the total number of patients at risk at $T = t$, $D$ the total number
-of patients experiencing the event at $T = t$, and $N0$ the total number of patients
-at risk in group 0. According to the properties of hypergeometric distribution,
-we have:
+of patients experiencing the event at $T = t$, and $N_0$ the total number of
+patients at risk in group 0 at $T = t$. According to the properties of
+hypergeometric distribution, we have:
 
 $$
-\mathbb{E}(D0) = N0 \cdot \frac{D}{N}
+\mathbb{E}(D_0) = N_0 \cdot \frac{D}{N}
 $$
 
 and
 
 $$
-Var(D0) = \frac{N0 \cdot N1 \cdot D \cdot (N - D)}{N^2 \cdot (N - 1)}
+Var(D_0) = \frac{N_0 \cdot N_1 \cdot D \cdot (N - D)}{N^2 \cdot (N - 1)}
 $$
 
 For every distinct event time, the difference between the observed and
 expected value and the variance is calculated and summed. This is then the
 log-rank test statistic, which follows a $\chi_1^2$ distribution.
-
 
 ```{r}
 # Add group membership
@@ -709,7 +717,7 @@ dat_wo_cens_summ <- survfit(Surv(Time, rep(1, nrow(dat_wo_cens))) ~ Group, dat_w
 
 ```{r}
 #| echo: false
-#| label: tbl-dat-wo-cens-summ
+#| label: tbl-dat-wo-cens-summ-01
 #| tbl-cap: "A summary of the sample data without censoring."
 
 dat_wo_cens_summ |>
@@ -739,6 +747,36 @@ dat_wo_cens_summ <- dat_wo_cens_summ |>
   replace_na(list(V = 0))
 ```
 
+```{r}
+#| echo: false
+#| label: tbl-dat-wo-cens-summ-02
+#| tbl-cap: "A summary of the sample data without censoring."
+
+col_width <- paste0(round(100 / ncol(dat_wo_cens_summ), 2), "%")
+
+dat_wo_cens_summ |>
+  kable(
+    col.names = c(
+      "Time",
+      "R (0)",
+      "D (0)",
+      "C (0)",
+      "R (1)",
+      "D (1)",
+      "C (1)",
+      "R",
+      "D",
+      "C",
+      "E",
+      "O-E",
+      "Var"
+    ),
+    digits = 2
+  ) |>
+  kable_styling() |>
+  column_spec(1:ncol(dat_wo_cens_summ), width = col_width)
+```
+
 We must now sum the differences between the observed and expected values and
 the variances across the distinct event times to obtain the test statistic.
 
@@ -763,7 +801,326 @@ lr_test
 With a test statistic value of $\chi^2 = `r lr_test$chisq`$.
 
 The log-rank (LR) test is most powerful with proportional hazards. This can be
-checked 
+checked.
+
+### Stratified Log-Rank Test
+
+The unstratified log-rank test assumes the groups are exchangeable, i.e., they
+are comparable in all their characteristics.
+
+```{r}
+#| include: false
+
+dat_centers <- read_csv(path("data", "surv_centers.csv"), col_types = "iccii")
+```
+
+We can see the treatment ($Group = T$) and control ($Group = C$) are not
+exchangeable in terms of the center at which these patients are followed up on:
+
+```{r}
+ggplot(dat_centers, aes(x = Center)) +
+  facet_wrap(~ Group) +
+  geom_bar() +
+  theme_classic() +
+  scale_y_continuous(expand = c(0, 0), limits = c(0, 9))
+```
+
+It is possible there is an association between center and prognosis, with one
+center generally having long-surviving patients being admitted and the other
+short-surviving patients. Then center and treatment are confounded.
+
+```{r}
+# Perform an unstratified log-rank test
+cntrs_lr_uns <- survdiff(
+  formula = Surv(Time, Event) ~ Group,
+  data = dat_centers
+)
+
+cntrs_lr_uns |>
+  tidy() |>
+  kable() |>
+  kable_styling()
+```
+
+```{r}
+cntrs_lr_uns
+```
+
+```{r}
+# Perform a stratified log-rank test
+cntrs_lr_str <- survdiff(
+  formula = Surv(Time, Event) ~ Group + strata(Center),
+  data = dat_centers
+)
+
+cntrs_lr_str |>
+  tidy() |>
+  kable() |>
+  kable_styling()
+```
+
+```{r}
+cntrs_lr_str
+```
+
+Again, we can manually verify the results.
+
+```{r}
+# Fit a model
+cntr_fit_uns <- survfit(
+  formula = Surv(Time, Event) ~ Group,
+  data = dat_centers
+)
+
+# Obtain the event times and event and censoring counts
+cntr_fit_uns_summ <- cntr_fit_uns |>
+  tidy() |>
+  select(time, n.risk, n.event, n.censor, strata) |>
+  pivot_wider(
+    id_cols = c(time),
+    names_from = c(strata),
+    values_from = c(n.risk, n.event, n.censor)
+  ) |>
+  select(time, ends_with("Group=T"), ends_with("Group=C")) |>
+  arrange(time) |>
+  replace_na(list(
+    "n.event_Group=T" = 0,
+    "n.censor_Group=T" = 0,
+    "n.event_Group=C" = 0,
+    "n.censor_Group=C" = 0
+  )) |>
+  fill("n.risk_Group=T", "n.risk_Group=C", .direction = "up") |>
+  replace_na(list("n.risk_Group=T" = 0, "n.risk_Group=C" = 0)) |>
+  rename_with(~ str_remove({.x}, "Group=")) |>
+  rowwise() |>
+  mutate(n.risk = sum(n.risk_T, n.risk_C)) |>
+  mutate(n.event = sum(n.event_T, n.event_C)) |>
+  mutate(n.censor = sum(n.censor_T, n.censor_C)) |>
+  ungroup()
+
+cntr_fit_uns_summ <- cntr_fit_uns_summ |>
+  select(
+    time,
+    n.risk_T,
+    n.event_T,
+    n.censor_T,
+    n.risk,
+    n.event,
+    n.censor
+  ) |>
+  mutate(
+    E = (n.risk_T*(n.event/n.risk)),
+    diff = (n.event_T-E),
+    V = (n.risk_T*n.event*(n.risk-n.risk_T)*(n.risk-n.event))/(n.risk^2*(n.risk-1))
+  )
+```
+
+```{r}
+#| echo: false
+#| label: tbl-dat-cntrs-cens-summ-01
+#| tbl-cap: "A summary of the center data."
+
+col_width <- paste0(round(100 / ncol(cntr_fit_uns_summ), 2), "%")
+
+cntr_fit_uns_summ |>
+  kable(
+    col.names = c(
+      "Time",
+      "R (Trt)",
+      "D (Trt)",
+      "C (Trt)",
+      "R",
+      "D",
+      "C",
+      "E",
+      "O-E",
+      "Var"
+    ),
+    digits = 2
+  ) |>
+  kable_styling() |>
+  column_spec(1:ncol(cntr_fit_uns_summ), width = col_width)
+```
+
+```{r}
+lr_num <- sum(cntr_fit_uns_summ$diff)^2
+lr_den <- sum(cntr_fit_uns_summ$V)
+
+lr_num / lr_den
+```
+
+```{r}
+cntrs_lr_uns
+```
+
+This analysis did not take into account the imbalance in centers between the
+treatment and control arm. In the stratified test, the statistics are calculated
+separately per arm, and then summed.
+
+```{r}
+# Fit a model
+cntr_fit_str <- survfit(
+  formula = Surv(Time, Event) ~ Group + strata(Center),
+  data = dat_centers
+)
+
+cntr_fit_str_A <- cntr_fit_str |>
+  tidy() |>
+  filter(str_ends(strata, "A"))
+
+cntr_fit_str_B <- cntr_fit_str |>
+  tidy() |>
+  filter(str_ends(strata, "B"))
+```
+
+```{r}
+cntr_fit_str_A <- cntr_fit_str_A |>
+  mutate(strata = str_split_i(strata, ", ", 1)) |>
+  select(time, n.risk, n.event, n.censor, strata) |>
+  pivot_wider(
+    id_cols = c(time),
+    names_from = c(strata),
+    values_from = c(n.risk, n.event, n.censor)
+  ) |>
+  select(time, ends_with("Group=T"), ends_with("Group=C")) |>
+  arrange(time) |>
+  replace_na(list(
+    "n.event_Group=T" = 0,
+    "n.censor_Group=T" = 0,
+    "n.event_Group=C" = 0,
+    "n.censor_Group=C" = 0
+  )) |>
+  fill("n.risk_Group=T", "n.risk_Group=C", .direction = "up") |>
+  replace_na(list("n.risk_Group=T" = 0, "n.risk_Group=C" = 0)) |>
+  rename_with(~ str_remove({.x}, "Group=")) |>
+  rowwise() |>
+  mutate(n.risk = sum(n.risk_T, n.risk_C)) |>
+  mutate(n.event = sum(n.event_T, n.event_C)) |>
+  mutate(n.censor = sum(n.censor_T, n.censor_C)) |>
+  ungroup()
+
+cntr_fit_str_B <- cntr_fit_str_B |>
+  mutate(strata = str_split_i(strata, ", ", 1)) |>
+  select(time, n.risk, n.event, n.censor, strata) |>
+  pivot_wider(
+    id_cols = c(time),
+    names_from = c(strata),
+    values_from = c(n.risk, n.event, n.censor)
+  ) |>
+  select(time, ends_with("Group=T"), ends_with("Group=C")) |>
+  arrange(time) |>
+  replace_na(list(
+    "n.event_Group=T" = 0,
+    "n.censor_Group=T" = 0,
+    "n.event_Group=C" = 0,
+    "n.censor_Group=C" = 0
+  )) |>
+  fill("n.risk_Group=T", "n.risk_Group=C", .direction = "up") |>
+  replace_na(list("n.risk_Group=T" = 0, "n.risk_Group=C" = 0)) |>
+  rename_with(~ str_remove({.x}, "Group=")) |>
+  rowwise() |>
+  mutate(n.risk = sum(n.risk_T, n.risk_C)) |>
+  mutate(n.event = sum(n.event_T, n.event_C)) |>
+  mutate(n.censor = sum(n.censor_T, n.censor_C)) |>
+  ungroup()
+```
+
+```{r}
+cntr_fit_str_A <- cntr_fit_str_A |>
+  select(
+    time,
+    n.risk_T,
+    n.event_T,
+    n.censor_T,
+    n.risk,
+    n.event,
+    n.censor
+  ) |>
+  mutate(
+    E = (n.risk_T*(n.event/n.risk)),
+    diff = (n.event_T-E),
+    V = (n.risk_T*n.event*(n.risk-n.risk_T)*(n.risk-n.event))/(n.risk^2*(n.risk-1))
+  )
+
+cntr_fit_str_B <- cntr_fit_str_B |>
+  select(
+    time,
+    n.risk_T,
+    n.event_T,
+    n.censor_T,
+    n.risk,
+    n.event,
+    n.censor
+  ) |>
+  mutate(
+    E = (n.risk_T*(n.event/n.risk)),
+    diff = (n.event_T-E),
+    V = (n.risk_T*n.event*(n.risk-n.risk_T)*(n.risk-n.event))/(n.risk^2*(n.risk-1))
+  )
+```
+
+```{r}
+#| echo: false
+#| label: tbl-dat-cntrs-str-A
+#| tbl-cap: "A summary of the center data (center A)."
+
+col_width <- paste0(round(100 / ncol(cntr_fit_str_A), 2), "%")
+
+cntr_fit_str_A |>
+  kable(
+    col.names = c(
+      "Time",
+      "R (Trt)",
+      "D (Trt)",
+      "C (Trt)",
+      "R",
+      "D",
+      "C",
+      "E",
+      "O-E",
+      "Var"
+    ),
+    digits = 2
+  ) |>
+  kable_styling() |>
+  column_spec(1:ncol(cntr_fit_str_A), width = col_width)
+```
+
+```{r}
+#| echo: false
+#| label: tbl-dat-cntrs-str-B
+#| tbl-cap: "A summary of the center data (center B)."
+
+col_width <- paste0(round(100 / ncol(cntr_fit_str_B), 2), "%")
+
+cntr_fit_str_B |>
+  kable(
+    col.names = c(
+      "Time",
+      "R (Trt)",
+      "D (Trt)",
+      "C (Trt)",
+      "R",
+      "D",
+      "C",
+      "E",
+      "O-E",
+      "Var"
+    ),
+    digits = 2
+  ) |>
+  kable_styling() |>
+  column_spec(1:ncol(cntr_fit_str_B), width = col_width)
+```
+
+We can now sum across strata:
+
+```{r}
+lr_num <- sum(cntr_fit_str_A$diff, cntr_fit_str_B$diff)^2
+lr_den <- sum(cntr_fit_str_A$V, cntr_fit_str_B$V)
+
+lr_num / lr_den
+```
 
 ## Case
 
@@ -1041,3 +1398,83 @@ Rewrite as:
 $$
 \Lambda(t) = - \log S(t) \leftrightarrow S(t) = \exp \big( - \Lambda(t) \big)
 $$
+
+### Hypergeometric Distribution
+
+The hypergeometric distribution is a discrete probability distribution that
+describes the probability of drawing $k$ objects with a specific feature out of
+a total of $n$ drawn objects. These objects are drawn without replacement from a
+total of $N$ objects of which $K$ objects have the desired feature.
+
+The hypergeometric distribution is defined as:
+
+$$
+X \sim Hypergeometric(N, K, n)
+$$
+
+with $N$ the total number of objects, $K$ the number of objects out of $N$
+objects with the feature of interest, and $n$ the number of objects drawn
+without replacement.
+
+In the context of survival analysis, at $T = t$, there are $N$ patients of which
+$K$ experience the event at $T = t$. These $N$ patients come from two groups,
+and $n$ out of $N$ patients come from the experimental group. The number of
+patients in the experimental group that experience the event at $T = t$ is $k$.
+
+Suppose that at $T = t$, there are $N = 50$ patients at risk and $K = 10$
+experience the event. If these $N = 50$ patients are composed of 25 patients
+from the experimental arm and 25 from the control arm, then we can simulate as
+follows:
+
+```{r}
+# Ensure reproducibility
+set.seed(5389)
+
+# Define parameters for simulation
+sim_size <- 1000
+
+N <- 50
+K <- 10
+n <- 25
+
+sims <- tibble(X = rhyper(nn = sim_size, m = K, n = (N - K), k = n))
+```
+
+```{r}
+#| echo: false
+
+ggplot(sims, aes(x = X)) +
+  geom_histogram(bins = 25, center = 0, binwidth = 1.0, color = "white") +
+  theme_classic() +
+  scale_y_continuous(expand = c(0, 0)) +
+  labs(y = "Count") +
+  scale_x_continuous(breaks = 1L:15L)
+```
+
+Theoretically, we can derive the expectation $\mathbb{E}[X]$ and variance
+$Var(X)$:
+
+$$
+\mathbb{E} [X] = n \cdot \frac{K}{N}
+$$
+
+and:
+
+$$
+Var(X) = \frac{n \cdot (N - n) \cdot K \cdot (N - K)}{N^2 \cdot (N - 1)}
+$$
+
+```{r}
+#| include: false
+
+theor_hyper_exp <- n*(K/N)
+theor_hyper_var <- (n*K*(N-n)*(N-K))/(N^2*(N-1))
+
+sim_hyper_exp <- mean(sims$X)
+sim_hyper_var <- var(sims$X)
+```
+
+The theoretical expectation $\mathbb{E} [X] = `r theor_hyper_exp`$ aligns with
+the mean value from the simulations $\bar{X} = `r sim_hyper_exp`$ and the
+theoretical variance $Var(X) = `r theor_hyper_var`$ aligns with the variance
+calculated from the simulations $S^2 = `r sim_hyper_var`$.
