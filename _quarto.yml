@@ -17,6 +17,7 @@ bibliography: references.bib
 
 format:
   html:
+    number-sections: true
     code-fold: true
     code-summary: "Show the code"
     theme:
