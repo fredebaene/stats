@@ -4,8 +4,11 @@
 #| include: false
 
 library(afex)
+library(broom)
 library(fs)
 library(tidyverse)
+library(knitr)
+library(kableExtra)
 ```
 
 ## Case Study 1
@@ -182,19 +185,20 @@ We fit the following mixed repeated-measured ANOVA model:
 
 $$
 Y_{ijk} = \mu
-  + G_i
-  + T_j
-  + (GT)_{ij}
-  + S_{k(i)}
+  + \alpha_i
+  + \beta_j
+  + (\alpha \beta)_{ij}
   + \epsilon_{ijk}
 $$
 
 with $Y_{ijk}$ the anxiety score for patient $k$ in treatment group $i$ at time
-$j$, $G_i$ the treatment, $T_j$ the time, $(GT)_{ij}$ the treatment-time
-interaction, $S_{k(i)}$ the individual patient variation, and $\epsilon_{ijk}$
-the random error.
+$j$, $\mu$ the overall mean score, $\alpha_i$ the main effect for treatment $i$,
+$\beta_j$ the main effect for visit, $(\alpha \beta)_{ij}$ the interaction
+effect for treatment and visit, $S_{k(i)}$ the , and $\epsilon_{ijk}$ the random
+error.
 
 ```{r}
+# Fit the ANOVA model
 anx_aov_mod <- aov_ez(
   id = "patient_id",
   dv = "score",
@@ -205,9 +209,110 @@ anx_aov_mod <- aov_ez(
 )
 ```
 
+Given the number of levels for the between-subjects (3 levels) and
+within-subjects factors (5 levels) and the sum coding, the full model
+specification is:
+
+$$
+
+Y_{ijk} &= \\
+  \mu
+  + \alpha_1
+  + \alpha_2
+  + \alpha_3 \\
+  + \beta_{BSL}
+  + \beta_{W01}
+  + \beta_{W04}
+  + \beta_{W08}
+  + \beta_{W16} \\
+  + (\alpha \beta)_{1,BSL}
+  + (\alpha \beta)_{1,W01}
+  + (\alpha \beta)_{1,W04}
+  + (\alpha \beta)_{1,W08}
+  + (\alpha \beta)_{1,W16} \\
+  + (\alpha \beta)_{2,BSL}
+  + (\alpha \beta)_{2,W01}
+  + (\alpha \beta)_{2,W04}
+  + (\alpha \beta)_{2,W08}
+  + (\alpha \beta)_{2,W16}
+  + (\alpha \beta)_{3,BSL} \\
+  + (\alpha \beta)_{3,W01}
+  + (\alpha \beta)_{3,W04}
+  + (\alpha \beta)_{3,W08}
+  + (\alpha \beta)_{3,W16}
+  + \epsilon_{ijk}
+\begin{align}
+$$
+
+The factor levels for treatment that are assigned to the model parameters depend
+on the order of the factor levels in the data:
+
+```{r}
+# Check the order of the factor levels for treatment
+levels(dat$trt)
+```
+
+```{r}
+# Check the order of the factor levels for treatment
+levels(anx_aov_mod$data$long$trt)
+```
+
+The parameter estimates are:
+
 ```{r}
 #| echo: false
 
-anx_aov_mod
+anx_aov_mod$lm$coefficients |>
+  as_tibble(rownames = "Parameter") |>
+  kable(digits = 4) |>
+  kable_styling()
 ```
 
+The intercept at each visit represents the overall mean score for that visit. To
+obtain the overall mean score (over all treatments and visits), we must average
+the intercept over the visits.
+
+```{r}
+# Calculate the overall mean score (over all treatments and visits)
+overall_mean <- mean(anx_aov_mod$lm$coefficients[1,, drop = TRUE])
+```
+
+The main effect for **EXP1** is estimated for each visit by the parameter
+**trt1**. If we want to obtain the main effect for **EXP1** over all visits, we
+must average **trt1** over the visits. Similarly for **EXP2**.
+
+```{r}
+# Calculate the main effects for the experimental treatments
+trt_exp1_main <- mean(anx_aov_mod$lm$coefficients[2,, drop = TRUE])
+trt_exp2_main <- mean(anx_aov_mod$lm$coefficients[3,, drop = TRUE])
+```
+
+The main effect for **EXIST** at each visit equals the negative sum of **trt1**
+and **trt2**.
+
+```{r}
+# Calculate the main effect for the standard of care
+trt_exist_main <- mean(-(
+  anx_aov_mod$lm$coefficients[2,, drop = TRUE]
+  + anx_aov_mod$lm$coefficients[3,, drop = TRUE]
+))
+```
+
+It seems that the different treatments have a different effect on anxiety. The
+main effect for **EXP1** and **EXIST**, $`r trt_exp1_main`$ and $`r
+trt_exist_main`$ respectively, indicate an unfavorable effect on the outcome,
+with higher anxiety scores compared to the overall mean. While the main effect
+for **EXP2**, $`r trt_exp2_main`$, indicates a favorable effect with a lower
+anxiety score.
+
+To calculate the main effects for visit, we can calculate the difference between
+the overall mean at each visit from the overall mean.
+
+```{r}
+# Calculate the main effects for visit
+vst_main <- anx_aov_mod$lm$coefficients[1,, drop = TRUE] - overall_mean
+```
+
+The main effects for visit indicate that the anxiety scores decrease as time
+passes, with the highest average anxiety score at baseline and the lowest at the
+last visit (week 16).
