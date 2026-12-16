@@ -7,3 +7,5 @@
 **/*.quarto_ipynb
 _book/
 data/
+*.pptx
+*.html
