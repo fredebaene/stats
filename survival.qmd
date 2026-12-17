@@ -1663,6 +1663,7 @@ ggplot(hf_est_surv, aes(x = time, y = surv_prob, color = method)) +
 ## References
 
 - <https://documentation.sas.com/doc/en/statug/15.2/statug_lifetest_details03.htm>
+- <https://www.graphpad.com/guides/survival-analysis>
 
 ## Technical Annex
 
