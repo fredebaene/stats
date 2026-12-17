@@ -617,17 +617,31 @@ $$
 
 ### Cox PH Model
 
-The Cox proportional hazard model is used to model the event time (time to
-event) onto a set of covariates using the hazard function. The model is
-specified as:
+The Cox proportional hazards (PH) model, also called Cox regression model, is
+used to model the event time onto a set of covariates. It models the hazard
+ratio, i.e., the ratio of hazard functions, as opposed to the KM estimator,
+which estimates the survival function (survival probabilities). The Cox PH model
+is specified as follows:
 
 $$
-\lambda_i (t) = \lambda (t) \cdot exp\big( \mathbf{\beta} \cdot \mathbf{X}'_i \big)
+\lambda_i (t) = \lambda_0 (t) \cdot exp\big( \mathbf{\beta} \cdot \mathbf{X}'_i \big)
 $$
 
-$\lambda_i (t)$ the hazard for patient $i$ at time $T = t$, $\lambda (t)$ the
+$\lambda_i (t)$ the hazard for patient $i$ at time $T = t$, $\lambda_0 (t)$ the
 baseline hazard, $\textbf{\beta}$ the parameters, and $\textbf{X}'_i$ the set
 of covariate values for patient $i$.
+
+The Cox PH model is a semi-parametric model. The baseline hazard $\lambda_0 (t)$
+is estimated non-parametrically. The Cox model can be used to estimate survival
+probabilities and thus the survival curves, but for this, besides the hazard
+ratios, the baseline hazard must also be estimated.
+
+In R, the **survival::coxph()** function fits a Cox PH model to the data and
+produces parameter estimates. Exponentiating these parameter estimates gives the
+estimated hazard ratios (HR). The fitted Cox model can be passed to the
+**survival::survfit()** function to estimate survival probabilities and survival
+curves. To this end, the package will first estimate the baseline hazard
+$\lambda_0 (t)$.
 
 ## Comparison
 
@@ -1332,36 +1346,36 @@ bl_fit_srv |>
 
 ### Cox PH Model
 
-We can now fit a Cox proportional hazards (PH) model to the data and then
-estimate the survival cure from this Cox model.
+We fit a Cox PH model to the data to obtain the estimated HRs.
 
 ```{r}
 # Fit a Cox PH model
-hf_cox_fit <- coxph(formula = Surv(time, event) ~ diabetes, data = dat_hf_cln)
+hf_cox_mod <- coxph(formula = Surv(time, event) ~ diabetes, data = dat_hf_cln)
 ```
 
 ```{r}
 #| echo: false
+#| label: tbl-hf-cox-diab-param-estimates
+#| tbl-cap: "The estimated HRs for the Cox model fitted to the heart failure dataset."
 
-hf_cox_fit |>
-  tbl_regression(exponentiate = TRUE)
+tbl_regression(hf_cox_mod, exponentiate = TRUE)
 ```
 
-There are several methods to produce an expected survival curve. First, we can
-use the fitted cox model to estimate the survival probabilities for each
-individual in the datasets at each time point for which an event (actual event
-or censoring) took place.
+There are several methods to estimate survival probabilities (and curves) using
+this Cox model. First, we can use the fitted Cox model to estimate the survival
+probabilities for each individual in the datasets at each time point for which
+an event (actual event or censoring) took place.
 
 ```{r}
 # Predict the survival probability for each individual at each time point
-pred_surv <- survfit(hf_cox_fit, newdata = dat_hf_cln)
+pred_surv <- survfit(hf_cox_mod, newdata = dat_hf_cln)
 ```
 
-The predicted survival probabilities are in the **surv** attribute:
+The predicted survival probabilities are in the **surv** attribute. This attribute
+contains a matrix with one column per patient and one row per event time
 
 ```{r}
-# The surv attribute contains the predicted probabilities: one row per event
-# time and one column per patient
+# The `surv` attribute contains the estimated survival probabilities
 dim(pred_surv$surv)
 ```
 
@@ -1375,8 +1389,9 @@ length(unique(dat_hf_cln$time))
 nrow(dat_hf_cln)
 ```
 
-We can average over all patients to obtain an estimated survival probability
-for the patient population from which the sample is derived.
+At each time point, We can average over all patients to obtain an estimated
+survival probability for the patient population from which the sample is
+derived.
 
 ```{r}
 # Overall estimated survival probabilities
