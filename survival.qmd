@@ -1142,21 +1142,21 @@ lr_den <- sum(cntr_fit_str_A$V, cntr_fit_str_B$V)
 lr_num / lr_den
 ```
 
-## Case
+## Case Study: Heart Failure {#sec-case-hf}
 
 To demonstrate the methods explained in this chapter, we use the **Heart
 Failure** dataset. This dataset can be found at
 [Kaggle: Heart Failure Dataset](https://www.kaggle.com/datasets/andrewmvd/heart-failure-clinical-data).
 
 ```{r}
-#| echo: false
-
 # Import data
 dat_hf_raw <- read_csv(
   file = path("data", "heart_failure.csv"),
   col_types = "ccccccccccccc",
 )
+```
 
+```{r}
 # Clean data
 dat_hf_cln <- dat_hf_raw |>
   clean_names() |>
@@ -1164,9 +1164,13 @@ dat_hf_cln <- dat_hf_raw |>
   mutate(
     time = parse_integer(time__src__),
     event = parse_integer(death_event__src__),
-    diabetes = parse_logical(diabetes__src__)
+    diabetes = parse_integer(diabetes__src__)
   ) |>
-  set_variable_labels(time = "Time (days)", event = "Died") |>
+  set_variable_labels(
+    time = "Time (days)",
+    event = "Died",
+    diabetes = "Diabetes"
+  ) |>
   select(time, event, diabetes)
 ```
 
@@ -1180,10 +1184,14 @@ failure dataset.
 #| label: tbl-hf-dat-ex
 #| tbl-cap: "Available data for the first 10 patients in the heart failure dataset."
 
+# Set column width (in %)
+col_width <- str_glue(round(100 / ncol(dat_hf_cln), 2), "%")
+
 dat_hf_cln |>
   head(10) |>
   kable(col.names = c("Observation Time (Days)", "Event Indicator", "Diabetes")) |>
-  kable_styling()
+  kable_styling() |>
+  column_spec(1:ncol(dat_hf_cln), width = col_width)
 ```
 
 The empirical estimator $\tilde{S}(t)$ can be used in the absence of censoring
@@ -1344,13 +1352,121 @@ bl_fit_srv |>
   kable_styling()
 ```
 
-### Cox PH Model
+### Cox PH Model {#sec-case-hf-cox-model}
 
+<<<<<<< HEAD
 We fit a Cox PH model to the data to obtain the estimated HRs.
+=======
+We can now fit a Cox proportional hazards (PH) model to the data and then
+estimate the survival curve from this Cox model. For this example, we regress
+the event time onto diabetes status (Yes/No). The model is:
+
+$$
+\lambda_1(t) = \lambda_0(t) \cdot exp(\beta_X \cdot X)
+$$
+
+with the random variable $X$ denoting diabetes ($X = 1$ if patient is diabetic,
+and $X = 0$ otherwise). We use the **survival** package to fit the Cox model.
+>>>>>>> 2df67b2ef1de8383e835fbd83fbc77c8688291ef
 
 ```{r}
 # Fit a Cox PH model
 hf_cox_mod <- coxph(formula = Surv(time, event) ~ diabetes, data = dat_hf_cln)
+```
+
+Using the parameter estimates (cfr. @tbl-case-hf-cox-model), we have the
+following fitted Cox model:
+
+$$
+\lambda_1(t) = \lambda_0(t) \cdot exp(-0.04184 \cdot X)
+$$
+
+```{r}
+#| echo: false
+#| label: tbl-case-hf-cox-model
+#| tbl-cap: "The estimated parameters for the Cox model fitted to the heart failure dataset."
+
+tbl_regression(hf_cox_fit, exponentiate = TRUE)
+```
+
+The hazard is time-constant. Using the model above, we can now obtain an
+estimate for the hazard for diabetic and non-diabetic patients. For non-diabetic
+patients, the hazard equals the baseline hazard:
+
+$$
+\lambda_1(t) = \lambda_0(t) \cdot exp(-0.04184 \cdot 0) 
+  \leftrightarrow \lambda_1(t) = \lambda_0(t)
+$$
+
+For diabetic patients, the hazard equals:
+
+$$
+\lambda_1(t) = \lambda_0(t) \cdot exp(-0.04184 \cdot 1) 
+  \leftrightarrow \lambda_1(t) = \lambda_0(t) \cdot exp(-0.04184)
+$$
+
+The hazard ratio is the ratio of the hazards between the two groups:
+
+$$
+\lambda_1(t) = \lambda_0(t) \cdot exp(-0.04184 \cdot 1) 
+  \leftrightarrow \frac{\lambda_1(t)}{\lambda_0(t)} = exp(-0.04184) = 0.959
+$$
+
+### Predicting Survival {#sec-case-hf-prediction}
+
+There are several approaches to predicting or estimating the survival. A fitted
+Cox model is a prerequisite (cfr. @sec-case-hf-cox-model).
+
+#### Mean Covariate Values
+
+We can estimate survival for a covariate profile in which all covariates are set
+to their mean value of the data used in the fitting process. This was the
+default for the **survival::survfit()** function. However, this has changed. For
+binary variables, the value is set to $0$ when not passing any data to the
+**newdata** argument.
+
+```{r}
+# Estimate the survival using the value 0 for binary variables
+hf_surv_fit_bin_1 <- survfit(hf_cox_fit)
+```
+
+Note that we can check what value is used for binary variables:
+
+```{r}
+# Check the values used for binary variables
+hf_cox_fit$means
+```
+
+We can verify that **survival::survfit()** estimates the survival probabilities
+a value of $0$ for binary covariates.
+
+```{r}
+# Create a covariate profile with the mean covariate values
+hf_new_dat_bin <- tibble(diabetes = 0)
+hf_surv_fit_bin_2 <- survfit(hf_cox_fit, newdata = hf_new_dat_bin)
+```
+
+```{r}
+# Check if all survival probabilities are the same
+all(hf_surv_fit_bin_1$surv == hf_surv_fit_bin_2$surv)
+```
+
+```{r}
+# Store the estimated survival probabilities to plot
+hf_est_surv_bin <- tibble(
+  time = hf_surv_fit_bin_1$time,
+  surv_prob = hf_surv_fit_bin_1$surv,
+  method = "Value of 0 for binary variables"
+)
+```
+
+In the past, when calling **survival::survfit()** without passing anything to
+the **newdata** argument, the mean was used for binary variables. We can show
+this by overriding the **means** attribute of the fitted Cox model.
+
+```{r}
+# Override the `means` attribute of the fitted Cox model
+hf_cox_fit$means <- mean(dat_hf_cln$diabetes)
 ```
 
 ```{r}
@@ -1358,6 +1474,7 @@ hf_cox_mod <- coxph(formula = Surv(time, event) ~ diabetes, data = dat_hf_cln)
 #| label: tbl-hf-cox-diab-param-estimates
 #| tbl-cap: "The estimated HRs for the Cox model fitted to the heart failure dataset."
 
+<<<<<<< HEAD
 tbl_regression(hf_cox_mod, exponentiate = TRUE)
 ```
 
@@ -1377,35 +1494,152 @@ contains a matrix with one column per patient and one row per event time
 ```{r}
 # The `surv` attribute contains the estimated survival probabilities
 dim(pred_surv$surv)
+=======
+hf_cox_fit$means
+>>>>>>> 2df67b2ef1de8383e835fbd83fbc77c8688291ef
 ```
 
 ```{r}
-# Note there are 148 distinct event times in the data used to fit the model
-length(unique(dat_hf_cln$time))
+# Estimate the survival using the mean covariate values for binary variables
+hf_surv_fit_mean_1 <- survfit(hf_cox_fit)
 ```
 
 ```{r}
-# Note there are 299 patients in the data used to fit the model
-nrow(dat_hf_cln)
+# Estimate the survival using the mean covariate values for binary variables
+new_dat_mean <- tibble(diabetes = mean(dat_hf_cln$diabetes))
+hf_surv_fit_mean_2 <- survfit(hf_cox_fit, newdata = new_dat_mean)
 ```
 
+<<<<<<< HEAD
 At each time point, We can average over all patients to obtain an estimated
 survival probability for the patient population from which the sample is
 derived.
+=======
+```{r}
+# Check if all survival probabilities are the same
+all(hf_surv_fit_mean_1$surv == hf_surv_fit_mean_2$surv)
+```
+>>>>>>> 2df67b2ef1de8383e835fbd83fbc77c8688291ef
 
 ```{r}
-# Overall estimated survival probabilities
-est_surv_overall <- tibble(
-  time = pred_surv$time,
-  surv_prob = rowMeans(pred_surv$surv)
+# Store the estimated survival probabilities to plot
+hf_est_surv_mean <- tibble(
+  time = hf_surv_fit_mean_1$time,
+  surv_prob = hf_surv_fit_mean_1$surv,
+  method = "Mean covariate values (incl. binary variables)"
+)
+```
+
+Note that we have now created a survival curve for one single patient. In the
+first case, the patient profile is such that each binary variable is assigned
+the value $0$. In this case, we obtain the survival probabilities for a
+non-diabetic patient. In the second case, the sample mean is used for binary
+variables. This does not make sense, as a patient is either diabetic ($X = 1$)
+or non-diabetic ($X = 0$); a patient cannot be in between these two diabetes
+statuses (e.g., $X = 0.302$). Therefor, using the mean values for binary
+covariates does not make sense.
+
+#### Marginal Survival Curves
+
+We can also opt to estimate the survival probabilities for each patient in the
+dataset used to fit the Cox model, and then average these estimated survival
+probabilities over all patients at each time point.
+
+```{r}
+# Estimate the individual survival curves
+hf_surv_fit_marg <- survfit(hf_cox_fit, newdata = dat_hf_cln)
+```
+
+The **surv** attribute now holds a matrix with one row per time point and one
+column per patient.
+
+```{r}
+# Check the dimensions of the `surv` attribute
+dim(hf_surv_fit_marg$surv)
+```
+
+```{r}
+# Check the dimensions of the dataset used for estimating probabilities
+dim(dat_hf_cln)
+```
+
+```{r}
+any(hf_surv_fit_marg$surv > 1.0)
+```
+
+```{r}
+# Average the survival probabilities over all patients at each time point
+hf_surv_fit_marg <- as_tibble(hf_surv_fit_marg$surv) |>
+  rowwise() |>
+  mutate(surv_prob = mean(c_across(everything()))) |>
+  ungroup() |>
+  add_column(time = hf_surv_fit_marg$time, .before = 1) |>
+  select(time, surv_prob)
+```
+
+```{r}
+# Store the estimated survival probabilities to plot
+hf_est_surv_marg <- tibble(
+  time = hf_surv_fit_marg$time,
+  surv_prob = hf_surv_fit_marg$surv_prob,
+  method = "Averaged survival probabilities"
+)
+```
+
+#### Conditional Survival Curves
+
+We can also estimate survival conditional on certain patient characteristics.
+For example, we can estimate survival for a diabetic and non-diabetic patient.
+
+```{r}
+# Create covariate profiles
+hf_new_dat_cond <- tibble(diabetes = c(0, 1))
+hf_surv_fit_cond <- survfit(hf_cox_fit, newdata = hf_new_dat_cond)
+```
+
+We can, again, check the dimensions of the matrix holding the estimated survival
+probabilities. It shows there is one column per patient (i.e., two patients) and
+one row per time point.
+
+```{r}
+# Check the dimensions of the matrix with estimated survival probabilities
+dim(hf_surv_fit_cond$surv)
+```
+
+```{r}
+# Store the estimated survival probabilities to plot
+hf_est_surv_cond_0 <- tibble(
+  time = hf_surv_fit_cond$time,
+  surv_prob = hf_surv_fit_cond$surv[, 1],
+  method = "Conditional survival probabilities (non-diabetic)"
 )
 
-ggplot(est_surv_overall, aes(x = time, y = surv_prob)) +
-  geom_step(linewidth = 1) + # Use geom_step for survival curves
-  labs(
-    x = "Time (in days)",
-    y = "Survival Probability"
-  ) +
+hf_est_surv_cond_1 <- tibble(
+  time = hf_surv_fit_cond$time,
+  surv_prob = hf_surv_fit_cond$surv[, 2],
+  method = "Conditional survival probabilities (diabetic)"
+)
+```
+
+#### Plot Estimated Survival
+
+```{r}
+# Merge all the estimated survival probabilities
+hf_est_surv <- hf_est_surv_bin |>
+  bind_rows(hf_est_surv_mean) |>
+  bind_rows(hf_est_surv_marg) |>
+  bind_rows(hf_est_surv_cond_0) |>
+  bind_rows(hf_est_surv_cond_1)
+```
+
+```{r}
+#| echo: false
+#| label: fig-case-hf-est-surv
+#| fig-label: "The estimated survival probabilities produced using different approaches."
+
+ggplot(hf_est_surv, aes(x = time, y = surv_prob, color = method)) +
+  geom_step(linewidth = 1) +
+  labs(x = "Time (in days)", y = "Survival Probability", color = "Approach") +
   theme_minimal() +
   coord_cartesian(ylim = c(0, 1))
 ```
