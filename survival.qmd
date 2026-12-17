@@ -627,9 +627,9 @@ $$
 \lambda_i (t) = \lambda_0 (t) \cdot exp\big( \mathbf{\beta} \cdot \mathbf{X}'_i \big)
 $$
 
-$\lambda_i (t)$ the hazard for patient $i$ at time $T = t$, $\lambda_0 (t)$ the
-baseline hazard, $\textbf{\beta}$ the parameters, and $\textbf{X}'_i$ the set
-of covariate values for patient $i$.
+with $\lambda_i (t)$ the hazard for patient $i$ at time $T = t$, $\lambda_0 (t)$
+the baseline hazard, $\mathbf{\beta}$ the parameters, and $\textbf{X}'_i$ the
+set of covariate values for patient $i$.
 
 The Cox PH model is a semi-parametric model. The baseline hazard $\lambda_0 (t)$
 is estimated non-parametrically. The Cox model can be used to estimate survival
@@ -643,7 +643,7 @@ estimated hazard ratios (HR). The fitted Cox model can be passed to the
 curves. To this end, the package will first estimate the baseline hazard
 $\lambda_0 (t)$.
 
-In section @sec-case-hf-cox-model, we show how a fitted Cox model can be used
+In @sec-case-hf-cox-model, we show how a fitted Cox model can be used
 to estimate survival probabilities and curves.
 
 ## Comparison
@@ -1249,12 +1249,14 @@ ee_fit_srv |>
   kable_styling()
 ```
 
+### KM Estimator
+
 In the case of censoring, the empirical estimator $\tilde{S}(t)$ underestimates
 $S(t)$. The KM estimator $\hat{S}_{KM}(t)$ takes this into account.
 
 ```{r}
 # Estimate S(t) using the Kaplan-Meier (KM) estimator
-km_fit_srv <- survfit(Surv(time, event) ~ 1, dat_hf_cln)
+km_fit_srv <- survfit(formula = Surv(time, event) ~ 1, data = dat_hf_cln)
 ```
 
 ```{r}
@@ -1355,6 +1357,28 @@ bl_fit_srv |>
   kable_styling()
 ```
 
+### Stratified KM Curves
+
+We can also use the KM estimator to estimate survival for different exposures.
+
+```{r}
+km_fit_hf_diab_1 <- survfit( Surv(time, event) ~ diabetes, dat_hf_cln)
+```
+
+```{r}
+plot(km_fit_hf_diab_1)
+```
+
+This is the same as stratifying on diabetes status.
+
+```{r}
+km_fit_hf_diab_2 <- survfit( Surv(time, event) ~ strata(diabetes), dat_hf_cln)
+```
+
+```{r}
+plot(km_fit_hf_diab_2)
+```
+
 ### Cox PH Model {#sec-case-hf-cox-model}
 
 We fit a Cox proportional hazards (PH) model to the data and then estimate the
@@ -1362,60 +1386,58 @@ survival curve from this Cox model. For this example, we regress the event time
 onto diabetes status (Yes/No). The model is:
 
 $$
-\lambda_1(t) = \lambda_0(t) \cdot exp(\beta_X \cdot X)
+\lambda_i(t) = \lambda_0(t) \cdot exp(\beta_X \cdot X_i)
 $$
 
-with the random variable $X$ denoting diabetes ($X = 1$ if patient is diabetic,
-and $X = 0$ otherwise). We use the **survival** package to fit the Cox model.
->>>>>>> 2df67b2ef1de8383e835fbd83fbc77c8688291ef
+with the random variable $X_i$ denoting the diabetes status for patient $i$
+($X_i = 1$ if patient $i$ is diabetic, and $X_i = 0$ otherwise). We use
+**survival::coxph()** to fit the model.
 
 ```{r}
 # Fit a Cox PH model
 hf_cox_mod <- coxph(formula = Surv(time, event) ~ diabetes, data = dat_hf_cln)
 ```
 
-Using the parameter estimates (cfr. @tbl-case-hf-cox-model), we have the
-following fitted Cox model:
-
-$$
-\lambda_1(t) = \lambda_0(t) \cdot exp(-0.04184 \cdot X)
-$$
+The parameter estimates (HR estimates) are:
 
 ```{r}
 #| echo: false
 #| label: tbl-case-hf-cox-model
-#| tbl-cap: "The estimated parameters for the Cox model fitted to the heart failure dataset."
+#| tbl-cap: "The estimated HRs for diabetic patients."
 
 tbl_regression(hf_cox_mod, exponentiate = TRUE)
 ```
 
-The hazard is time-constant. Using the model above, we can now obtain an
-estimate for the hazard for diabetic and non-diabetic patients. For non-diabetic
-patients, the hazard equals the baseline hazard:
+Using these parameter estimates (cfr. @tbl-case-hf-cox-model), we have the
+following fitted Cox model:
 
 $$
-\lambda_1(t) = \lambda_0(t) \cdot exp(-0.04184 \cdot 0) 
-  \leftrightarrow \lambda_1(t) = \lambda_0(t)
+\lambda_i(t) = \lambda_0(t) \cdot exp(-0.04184 \cdot X_i)
 $$
 
-For diabetic patients, the hazard equals:
+The hazard is time-constant. A fitted Cox model is not sufficient to estimate
+the survival. We must also fit the baseline hazard $\lambda_0(t)$. Using the
+model above, we show that the hazard for a non-diabetic patient ($X_i = 0$)
+equals the baseline hazard:
 
 $$
-\lambda_1(t) = \lambda_0(t) \cdot exp(-0.04184 \cdot 1) 
-  \leftrightarrow \lambda_1(t) = \lambda_0(t) \cdot exp(-0.04184)
+\lambda_i(t) = \lambda_0(t) \cdot exp(-0.04184 \cdot 0) 
+  \leftrightarrow \lambda_i(t) = \lambda_0(t)
 $$
 
-The hazard ratio is the ratio of the hazards between the two groups:
+For diabetic patients ($X_i = 1$), the hazard equals:
 
 $$
-\lambda_1(t) = \lambda_0(t) \cdot exp(-0.04184 \cdot 1) 
-  \leftrightarrow \frac{\lambda_1(t)}{\lambda_0(t)} = exp(-0.04184) = 0.959
+\lambda_i(t) = \lambda_0(t) \cdot exp(-0.04184 \cdot 1) 
+  \leftrightarrow \lambda_i(t) = \lambda_0(t) \cdot exp(-0.04184) = \lambda_0(t) \cdot 0.959
 $$
+
+Note that we must estimate the baseline hazard $\lambda_0(t)$ to get an actual
+estimate for the hazards.
 
 ### Predicting Survival {#sec-case-hf-prediction}
 
-There are several approaches to predicting or estimating the survival. A fitted
-Cox model is a prerequisite (cfr. @sec-case-hf-cox-model).
+There are several approaches to estimating survival using a fitted Cox model.
 
 #### Mean Covariate Values
 
